@@ -59,10 +59,10 @@ fn main() {
         .collect();
 
     // ── Conservation laws ────────────────────────────────────────────
-    // CPU must not drop below 30% on any node
-    // Memory must not exceed 48 GB (reverse conservation — this crate
-    // only checks "must not decrease", so we invert: track "memory_remaining")
-    // Network throughput must not drop below 10 Mbps
+    // CPU and free memory must not fall below their starting values
+    // (tolerance 0). Network throughput may fall by 10 Mbps from its start.
+    // This crate only checks "must not decrease", so memory is tracked as
+    // remaining = 64 - used. The 30% CPU floor is a separate check below.
     let mut cluster = ConservationChecker::new();
 
     for node in &nodes {
