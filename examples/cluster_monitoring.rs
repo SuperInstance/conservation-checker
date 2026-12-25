@@ -1,5 +1,4 @@
 use conservation_checker::{ConservationChecker, Phase};
-use std::collections::HashMap;
 
 /// Simulated cluster node state
 struct Node {
@@ -16,7 +15,7 @@ fn tick(nodes: &mut [Node], tick_id: u32) {
         let seed = (tick_id as usize) * 37 + i * 13;
 
         // CPU: varies ±5% per tick, with occasional heavy loads
-        if seed % 7 == 0 && tick_id > 0 {
+        if seed.is_multiple_of(7) && tick_id > 0 {
             node.cpu_percent = (node.cpu_percent - 15.0).max(0.0); // heavy load event
         } else {
             let delta = ((seed % 11) as f64) - 5.0; // -5 to +5
@@ -27,7 +26,7 @@ fn tick(nodes: &mut [Node], tick_id: u32) {
         node.memory_gb = (node.memory_gb + ((seed % 3) as f64) * 0.1).min(64.0);
 
         // Network: bursty
-        if seed % 13 == 0 {
+        if seed.is_multiple_of(13) {
             node.network_mbps = 500.0 + (seed % 200) as f64; // spike
         } else {
             node.network_mbps = (node.network_mbps + ((seed % 7) as f64) - 3.0).max(0.0);
@@ -111,7 +110,6 @@ fn main() {
         let mut phases_report = Vec::new();
 
         for node in &nodes {
-            let cpu_ok = cluster.is_conserved(&format!("{}.cpu", node.name));
             let cpu_pct = cluster.current_value(&format!("{}.cpu", node.name));
             if cpu_pct < CPU_MIN {
                 cpu_alerts.push(format!("{}@{}%", node.name, cpu_pct));
