@@ -1,7 +1,7 @@
 #![deny(unsafe_code)]
 
 #[cfg(feature = "serde")]
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 use std::collections::HashMap;
 

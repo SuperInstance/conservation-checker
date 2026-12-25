@@ -32,10 +32,15 @@ fn main() {
     }
 
     if !budget.is_conserved("monthly_budget") {
-        println!("\n❌ Budget violated! Over by ${:.0}", 
-                 -budget.current_value("monthly_budget"));
+        println!(
+            "\n❌ Budget violated! Over by ${:.0}",
+            -budget.current_value("monthly_budget")
+        );
         println!("   Violations: {:?}", budget.violations());
     } else {
-        println!("\n✅ Budget intact with ${:.0} remaining", budget.current_value("monthly_budget"));
+        println!(
+            "\n✅ Budget intact with ${:.0} remaining",
+            budget.current_value("monthly_budget")
+        );
     }
 }

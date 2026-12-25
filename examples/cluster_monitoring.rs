@@ -38,10 +38,16 @@ fn tick(nodes: &mut [Node], tick_id: u32) {
 fn main() {
     // ── Setup: 10-node cluster ──────────────────────────────────────
     let node_names = [
-        "web-01", "web-02", "web-03",
-        "db-01", "db-02",
-        "worker-01", "worker-02", "worker-03",
-        "cache-01", "monitor-01",
+        "web-01",
+        "web-02",
+        "web-03",
+        "db-01",
+        "db-02",
+        "worker-01",
+        "worker-02",
+        "worker-03",
+        "cache-01",
+        "monitor-01",
     ];
 
     let mut nodes: Vec<Node> = node_names
@@ -131,7 +137,10 @@ fn main() {
             let mem_phase = cluster.phase(&format!("{}.mem_remaining", node.name));
             let net_phase = cluster.phase(&format!("{}.net", node.name));
 
-            if cpu_phase != Phase::Stable || mem_phase != Phase::Stable || net_phase != Phase::Stable {
+            if cpu_phase != Phase::Stable
+                || mem_phase != Phase::Stable
+                || net_phase != Phase::Stable
+            {
                 phases_report.push(format!(
                     "{}: cpu={}, mem={}, net={}",
                     node.name, cpu_phase, mem_phase, net_phase
@@ -140,7 +149,11 @@ fn main() {
         }
 
         // Print tick summary
-        if tick_id % 5 == 0 || !violations.is_empty() || !cpu_alerts.is_empty() || !mem_alerts.is_empty() {
+        if tick_id % 5 == 0
+            || !violations.is_empty()
+            || !cpu_alerts.is_empty()
+            || !mem_alerts.is_empty()
+        {
             println!("── Tick {:>2} ─────────────────────", tick_id);
             println!("  Registered quantities: {}", cluster.registered().len());
             println!("  Total violations: {}", violations.len());
