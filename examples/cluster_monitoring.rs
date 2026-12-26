@@ -1,5 +1,4 @@
 use conservation_checker::{ConservationChecker, Phase};
-use std::collections::HashMap;
 
 /// Simulated cluster node state
 struct Node {
@@ -16,7 +15,7 @@ fn tick(nodes: &mut [Node], tick_id: u32) {
         let seed = (tick_id as usize) * 37 + i * 13;
 
         // CPU: varies ±5% per tick, with occasional heavy loads
-        if seed % 7 == 0 && tick_id > 0 {
+        if seed.is_multiple_of(7) && tick_id > 0 {
             node.cpu_percent = (node.cpu_percent - 15.0).max(0.0); // heavy load event
         } else {
             let delta = ((seed % 11) as f64) - 5.0; // -5 to +5
@@ -27,7 +26,7 @@ fn tick(nodes: &mut [Node], tick_id: u32) {
         node.memory_gb = (node.memory_gb + ((seed % 3) as f64) * 0.1).min(64.0);
 
         // Network: bursty
-        if seed % 13 == 0 {
+        if seed.is_multiple_of(13) {
             node.network_mbps = 500.0 + (seed % 200) as f64; // spike
         } else {
             node.network_mbps = (node.network_mbps + ((seed % 7) as f64) - 3.0).max(0.0);
@@ -38,10 +37,16 @@ fn tick(nodes: &mut [Node], tick_id: u32) {
 fn main() {
     // ── Setup: 10-node cluster ──────────────────────────────────────
     let node_names = [
-        "web-01", "web-02", "web-03",
-        "db-01", "db-02",
-        "worker-01", "worker-02", "worker-03",
-        "cache-01", "monitor-01",
+        "web-01",
+        "web-02",
+        "web-03",
+        "db-01",
+        "db-02",
+        "worker-01",
+        "worker-02",
+        "worker-03",
+        "cache-01",
+        "monitor-01",
     ];
 
     let mut nodes: Vec<Node> = node_names
@@ -59,10 +64,10 @@ fn main() {
         .collect();
 
     // ── Conservation laws ────────────────────────────────────────────
-    // CPU must not drop below 30% on any node
-    // Memory must not exceed 48 GB (reverse conservation — this crate
-    // only checks "must not decrease", so we invert: track "memory_remaining")
-    // Network throughput must not drop below 10 Mbps
+    // CPU and free memory must not fall below their starting values
+    // (tolerance 0). Network throughput may fall by 10 Mbps from its start.
+    // This crate only checks "must not decrease", so memory is tracked as
+    // remaining = 64 - used. The 30% CPU floor is a separate check below.
     let mut cluster = ConservationChecker::new();
 
     for node in &nodes {
@@ -105,7 +110,6 @@ fn main() {
         let mut phases_report = Vec::new();
 
         for node in &nodes {
-            let cpu_ok = cluster.is_conserved(&format!("{}.cpu", node.name));
             let cpu_pct = cluster.current_value(&format!("{}.cpu", node.name));
             if cpu_pct < CPU_MIN {
                 cpu_alerts.push(format!("{}@{}%", node.name, cpu_pct));
@@ -131,7 +135,10 @@ fn main() {
             let mem_phase = cluster.phase(&format!("{}.mem_remaining", node.name));
             let net_phase = cluster.phase(&format!("{}.net", node.name));
 
-            if cpu_phase != Phase::Stable || mem_phase != Phase::Stable || net_phase != Phase::Stable {
+            if cpu_phase != Phase::Stable
+                || mem_phase != Phase::Stable
+                || net_phase != Phase::Stable
+            {
                 phases_report.push(format!(
                     "{}: cpu={}, mem={}, net={}",
                     node.name, cpu_phase, mem_phase, net_phase
@@ -140,7 +147,11 @@ fn main() {
         }
 
         // Print tick summary
-        if tick_id % 5 == 0 || !violations.is_empty() || !cpu_alerts.is_empty() || !mem_alerts.is_empty() {
+        if tick_id % 5 == 0
+            || !violations.is_empty()
+            || !cpu_alerts.is_empty()
+            || !mem_alerts.is_empty()
+        {
             println!("── Tick {:>2} ─────────────────────", tick_id);
             println!("  Registered quantities: {}", cluster.registered().len());
             println!("  Total violations: {}", violations.len());

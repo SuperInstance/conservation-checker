@@ -1,7 +1,7 @@
 #![deny(unsafe_code)]
 
 #[cfg(feature = "serde")]
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 use std::collections::HashMap;
 
@@ -53,11 +53,22 @@ struct QuantityState {
     history: Vec<f64>,
 }
 
+impl QuantityState {
+    /// The one rule behind `is_conserved`, `violations`, `phase` and the JSON
+    /// export. A NaN reading is never conserved; an infinite tolerance allows
+    /// any other reading.
+    fn conserved(&self) -> bool {
+        self.current >= self.initial - self.tolerance
+            || (self.tolerance == f64::INFINITY && !self.current.is_nan())
+    }
+}
+
 /// Tracker for one-sided conservation laws.
 ///
 /// A `ConservationChecker` monitors named quantities that must not decrease
 /// (beyond an optional tolerance). It records snapshots over time so you can
-/// detect drift, phase transitions, and violations.
+/// detect drift, phase transitions, and violations. Every snapshot is kept, so
+/// memory grows with the number of snapshots.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct ConservationChecker {
@@ -151,6 +162,8 @@ impl ConservationChecker {
     ///
     /// A quantity is conserved when `current >= initial - tolerance`.
     /// Increases are always OK (one-sided conservation).
+    /// A NaN value, initial value or tolerance counts as violated, except that
+    /// an infinite tolerance allows every value that is not NaN.
     ///
     /// # Panics
     ///
@@ -160,14 +173,14 @@ impl ConservationChecker {
             .quantities
             .get(name)
             .unwrap_or_else(|| panic!("quantity '{}' not registered", name));
-        state.current >= state.initial - state.tolerance
+        state.conserved()
     }
 
     /// Return the names of all quantities that are currently violated.
     pub fn violations(&self) -> Vec<String> {
         self.quantities
             .iter()
-            .filter(|(_, state)| state.current < state.initial - state.tolerance)
+            .filter(|(_, state)| !state.conserved())
             .map(|(name, _)| name.clone())
             .collect()
     }
@@ -208,7 +221,10 @@ impl ConservationChecker {
     /// and classifies the trajectory as [`Phase::Stable`], [`Phase::PreTransition`],
     /// [`Phase::Transitioning`], or [`Phase::Resolving`].
     ///
-    /// Requires at least 3 snapshots to return anything other than `Stable`.
+    /// Returns `Stable` until the history holds 3 values (the initial value
+    /// and two snapshots). A change counts only if it is larger than 1% of
+    /// `max(tolerance, 1.0)`. `PreTransition` means the last step went down,
+    /// and by more than the step before it did.
     ///
     /// # Panics
     ///
@@ -236,40 +252,29 @@ impl ConservationChecker {
             .get(name)
             .unwrap_or_else(|| panic!("quantity '{}' not registered", name));
 
-        let _rate = self.drift_rate(name);
-
-        if state.history.len() < 3 {
+        let h = &state.history;
+        let len = h.len();
+        if len < 3 {
             return Phase::Stable;
         }
 
-        let is_violated = !self.is_conserved(name);
-
-        let len = state.history.len();
-
-        // Recent per-step rate (last two snapshots)
-        let recent_rate = if len >= 2 {
-            state.history[len - 1] - state.history[len - 2]
-        } else {
-            0.0
-        };
-
-        // Older per-step rate (two snapshots before the recent pair)
-        let older_rate = if len >= 4 {
-            state.history[len - 3] - state.history[len - 4]
-        } else {
-            0.0
-        };
+        let is_violated = !state.conserved();
+        let recent_rate = h[len - 1] - h[len - 2];
+        let previous_rate = h[len - 2] - h[len - 3];
 
         // Use a small absolute threshold so we don't classify tiny fluctuations
-        let abs_recent = recent_rate.abs();
         let noise_floor = state.tolerance.max(1.0) * 0.01;
 
-        if is_violated && recent_rate < -noise_floor {
-            Phase::Transitioning
+        if recent_rate < -noise_floor {
+            if is_violated {
+                Phase::Transitioning
+            } else if -recent_rate > (-previous_rate).max(0.0) + noise_floor {
+                Phase::PreTransition
+            } else {
+                Phase::Stable
+            }
         } else if is_violated && recent_rate > noise_floor {
             Phase::Resolving
-        } else if !is_violated && abs_recent > noise_floor && abs_recent > older_rate.abs() {
-            Phase::PreTransition
         } else {
             Phase::Stable
         }
@@ -294,8 +299,15 @@ impl ConservationChecker {
         }
 
         let n = state.history.len() as f64;
-        // Simple: (last - first) / (n - 1)
-        (state.history.last().unwrap() - state.history.first().unwrap()) / (n - 1.0)
+        let first = state.history[0];
+        let last = state.history[state.history.len() - 1];
+        let change = last - first;
+        if change.is_infinite() && first.is_finite() && last.is_finite() {
+            // The difference overflowed; the average may still fit.
+            last / (n - 1.0) - first / (n - 1.0)
+        } else {
+            change / (n - 1.0)
+        }
     }
 
     /// Get the current value of a quantity.
@@ -400,7 +412,7 @@ impl ConservationChecker {
                     "initial": state.initial,
                     "current": state.current,
                     "tolerance": state.tolerance,
-                    "conserved": state.current >= state.initial - state.tolerance,
+                    "conserved": state.conserved(),
                 })
             })
             .collect();
